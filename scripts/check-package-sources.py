@@ -20,55 +20,70 @@ FORBIDDEN_KEYS = {"copr", "ppa", "obs", "aur"}
 ALLOWED_REPO_HOSTS = ("repo.tunaos.org", "tideforge.org")
 
 
-# Signature checks switched off where a script or Containerfile adds a
-# repository or installs a package. Matched against ADDED lines only, so the
-# sites already on main stay migration inventory (PACKAGE-SOURCING.md
-# §Enforcement) while a new one fails the gate.
+# Check additions in script and Containerfile diffs. Include context so a
+# switch on a continued line is checked together with its command.
 SCRIPT_PATHS = ("Containerfile", "build_scripts/")
 UNSIGNED_PATTERNS = (
-    ("zypper addrepo with -G / --no-gpgcheck", re.compile(r"\baddrepo\b[^|;&\n]*\s(-[A-Za-z]*G[A-Za-z]*|--no-gpgcheck)(\s|$)")),
+    ("zypper addrepo with -G", re.compile(r"\baddrepo\b[^|;&\n]*\s-[A-Za-z]*G[A-Za-z]*(\s|$)")),
     ("zypper --no-gpgcheck", re.compile(r"--no-gpgcheck\b")),
     ("zypper --gpg-auto-import-keys", re.compile(r"--gpg-auto-import-keys\b")),
-    ("pacman SigLevel Never/TrustAll", re.compile(r"SigLevel\b[^\n]*\b(Never|TrustAll)\b", re.I)),
-    ("sed rewriting SigLevel", re.compile(r"sed\b[^\n]*SigLevel", re.I)),
-    ("gpgcheck=0 / repo_gpgcheck=0", re.compile(r"\bgpgcheck\s*=\s*0\b")),
+    ("pacman SigLevel Never/TrustAll",
+     re.compile(r"SigLevel\b[^\n]*\b(?:Package|Database)?(?:Never|TrustAll)\b", re.I)),
+    ("gpgcheck=0", re.compile(r"\b(?:pkg_)?gpgcheck\s*=\s*0\b")),
     ("dnf --nogpgcheck", re.compile(r"--nogpgcheck\b")),
     ("rpm --nosignature", re.compile(r"--nosignature\b")),
 )
-EXEMPT_MARKER = "package-source-exempt:"
+# Only this branch is guarded by a file:// check and fed from digest-pinned
+# OCI mounts. A comment on an arbitrary command cannot grant an exemption.
+UNSIGNED_EXEMPTIONS = {
+    ("build_scripts/desktop/install-desktop.sh", 'echo "gpgcheck=0"'),
+}
 
 
 def unsigned_source_errors(diff: str) -> list[str]:
-    """Lines a diff ADDS to a Containerfile or build script that disable signature checks.
+    """Report newly added signature bypasses in Containerfiles and build scripts.
 
-    A line carrying `package-source-exempt: <reason>` is allowed; use it only
-    for sources that stay verified another way (a digest-pinned file:// mount).
+    A continued command is checked if any of its code lines were added.
     """
     errors: list[str] = []
     path = ""
     lineno = 0
-    for line in diff.splitlines():
+    command: list[str] = []
+    added_at = None
+    for line in diff.splitlines() + [""]:
+        if line.startswith("-"):
+            continue  # Removed lines are not part of the resulting command.
+        if line.startswith(("+", " ")) and not line.startswith("+++ "):
+            text = line[1:].strip()
+            if text and not text.startswith("#"):
+                command.append(text.removesuffix("\\").rstrip())
+                if line.startswith("+") and added_at is None:
+                    added_at = lineno
+                if text.endswith("\\"):
+                    lineno += 1
+                    continue
+            lineno += 1
+        if added_at is not None and path.startswith(SCRIPT_PATHS):
+            text = " ".join(command)
+            if (path, text) not in UNSIGNED_EXEMPTIONS:
+                for label, pattern in UNSIGNED_PATTERNS:
+                    if pattern.search(text):
+                        errors.append(f"{path}:{added_at}: {label}; keep repositories signed "
+                                      f"(commit the key and pin it), see PACKAGE-SOURCING.md")
+                        break
+        command.clear()
+        added_at = None
         if line.startswith("+++ "):
             path = line[4:].removeprefix("b/")
         elif line.startswith("@@"):
             match = re.search(r"\+(\d+)", line)
             lineno = int(match.group(1)) if match else 0
-        elif line.startswith("+") and not line.startswith("+++"):
-            text = line[1:]
-            if path.startswith(SCRIPT_PATHS) and EXEMPT_MARKER not in text \
-                    and not text.lstrip().startswith("#"):
-                for label, pattern in UNSIGNED_PATTERNS:
-                    if pattern.search(text):
-                        errors.append(f"{path}:{lineno}: {label}; keep repositories signed "
-                                      f"(commit the key and pin it), see PACKAGE-SOURCING.md")
-                        break
-            lineno += 1
     return errors
 
 
 def added_script_lines(base: str) -> str:
     return subprocess.check_output(
-        ["git", "diff", "-U0", "--no-color", f"{base}...HEAD", "--", "Containerfile*", "build_scripts"],
+        ["git", "diff", "-U3", "--no-color", f"{base}...HEAD", "--", "Containerfile*", "build_scripts"],
         text=True)
 
 

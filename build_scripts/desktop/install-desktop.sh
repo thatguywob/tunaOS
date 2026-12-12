@@ -222,7 +222,7 @@ if [[ "${_TD_OS}" == "zypper" ]]; then
 				return 1
 			fi
 			echo "zypper install attempt ${attempt} failed; refreshing metadata and retrying" >&2
-			zypper --non-interactive --gpg-auto-import-keys refresh --force || true
+			zypper --non-interactive refresh --force || true
 			attempt=$((attempt + 1))
 			sleep $((attempt * 5))
 		done
@@ -265,7 +265,7 @@ if [[ "${_TD_OS}" == "zypper" ]]; then
 		} >"/etc/zypp/repos.d/${_TD_RN}.repo"
 		echo "Added zypper repo ${_TD_RN} -> ${_TD_RB}"
 	done
-	zypper --non-interactive --gpg-auto-import-keys refresh || true
+	zypper --non-interactive refresh || true
 	_td_zypper_install_retry "${_TD_ZYPPER_PKGS[@]}"
 
 	# Re-assert the Packman multimedia stack AFTER the desktop transaction
@@ -290,7 +290,7 @@ if [[ "${_TD_OS}" == "zypper" ]]; then
 				echo "ERROR: could not re-assert Packman multimedia after the desktop install (tunaOS#1832)" >&2
 				exit 1
 			fi
-			zypper --non-interactive --gpg-auto-import-keys refresh --force || true
+			zypper --non-interactive refresh --force || true
 			sleep $((attempt * 5))
 		done
 
@@ -365,7 +365,7 @@ if [[ "${_TD_OS}" == "zypper" ]]; then
 					echo "ERROR: could not force the codec libraries back to Packman (tunaOS#1832)" >&2
 					exit 1
 				fi
-				zypper --non-interactive --gpg-auto-import-keys refresh --force || true
+				zypper --non-interactive refresh --force || true
 				sleep $((attempt * 5))
 			done
 			# Assert, don't hope: a second no-op here means the force above

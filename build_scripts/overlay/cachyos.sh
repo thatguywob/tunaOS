@@ -2,32 +2,36 @@
 # cachyos.sh — Install CachyOS kernel and repos on a Marlin (Arch) base.
 set -xeuo pipefail
 
-# Nothing registers the [cachyos] repo before this point, so `pacman -Syu
-# cachyos-keyring ...` below fails with "target not found: cachyos-keyring".
-# Register it the same way CachyOS's own installer (cachyos-repo.sh) does:
-# fetch their repo bootstrap tarball, which imports the signing key and adds
-# the [cachyos] section (+ v3/v4 variants) to pacman.conf itself.
-# Initialize pacman keyring and populate archlinux keys
-pacman-key --init || true
-pacman-key --populate archlinux || true
-
-# Fetch and lsign CachyOS key from key server
-pacman-key --recv-keys F3B607488DB35A47 --keyserver keyserver.ubuntu.com || true
-pacman-key --lsign-key F3B607488DB35A47 || true
+# Trust the CachyOS signing key by its full fingerprint before using its repos.
+pacman-key --init
+pacman-key --populate archlinux
+cachyos_key=882DCFE48E2051D48E2562ABF3B607488DB35A47
+pacman-key --recv-keys "${cachyos_key}" --keyserver keyserver.ubuntu.com
+pacman-key --lsign-key "${cachyos_key}"
 
 # Ensure pacman database directory structure exists
 mkdir -p /var/lib/pacman /usr/lib/sysimage/lib/pacman
 
-# Fetch and install CachyOS keyring and mirrorlists directly
-mirror_url="https://mirror.cachyos.org/repo/x86_64/cachyos"
-tmpconf="$(mktemp)"
-cp /etc/pacman.conf "$tmpconf"
-sed -i 's/SigLevel *=.*/SigLevel = Never/' "$tmpconf" || true
-pacman -U --noconfirm --config "$tmpconf" \
-	"${mirror_url}/cachyos-keyring-20240331-1-any.pkg.tar.zst" \
-	"${mirror_url}/cachyos-mirrorlist-27-1-any.pkg.tar.zst" \
-	"${mirror_url}/cachyos-v3-mirrorlist-27-1-any.pkg.tar.zst"
-rm -f "$tmpconf"
+# These three bootstrap packages were checked against their upstream detached
+# signatures. Check the reviewed bytes before installing any of them, without
+# changing pacman's signature policy.
+(
+	tmpdir="$(mktemp -d)"
+	trap 'rm -rf -- "$tmpdir"' EXIT
+	cd "$tmpdir"
+	mirror_url="https://mirror.cachyos.org/repo/x86_64/cachyos"
+	packages=()
+	while read -r digest package; do
+		curl --fail --silent --show-error --location --retry 3 --output "$package" "${mirror_url}/${package}"
+		printf '%s  %s\n' "$digest" "$package" | sha256sum --check --strict
+		packages+=("./$package")
+	done <<'CHECKSUMS'
+a0df7a06ddd0f315b46ca9353886f786922083d0a4a4502e440473005a20d6a4  cachyos-keyring-20240331-1-any.pkg.tar.zst
+69c6a033d45ecc105f632dcdc41528d0a2c84c927df0e2728bee2a8bd22d2015  cachyos-mirrorlist-27-1-any.pkg.tar.zst
+bce9178b60daf6cae1892cc8bd21603443a92352f3d5bc231465e157dc269207  cachyos-v3-mirrorlist-27-1-any.pkg.tar.zst
+CHECKSUMS
+	pacman -U --noconfirm "${packages[@]}"
+)
 
 # Add cachyos repository definitions to pacman.conf if missing
 if ! grep -q "^\[cachyos\]" /etc/pacman.conf; then

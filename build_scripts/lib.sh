@@ -170,7 +170,7 @@ pkg_refresh() {
 	case "$PKG_MGR" in
 	apt) apt-get update ;;
 	pacman) pacman -Sy --noconfirm ;;
-	zypper) zypper_retry --non-interactive --gpg-auto-import-keys refresh ;;
+	zypper) zypper_retry --non-interactive refresh ;;
 	emerge) emerge --sync --quiet || emaint sync -a ;;
 	apk) apk update ;;
 	dnf) dnf makecache ;;
@@ -324,7 +324,7 @@ zypper_retry() {
 		echo "zypper attempt ${attempt}/${max_attempts} failed (exit ${rc}); refreshing metadata and retrying..." >&2
 		# Force a full re-download rather than trusting the cache that just
 		# failed — the stale-repomd case above is invisible otherwise.
-		zypper --non-interactive --gpg-auto-import-keys refresh --force || true
+		zypper --non-interactive refresh --force || true
 		sleep "$((attempt * 5))"
 		attempt=$((attempt + 1))
 	done

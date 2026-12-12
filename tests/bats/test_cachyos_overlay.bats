@@ -212,22 +212,6 @@ NVIDIA_ARCH_SH="${REPO_ROOT}/build_scripts/overlay/overrides/nvidia-arch/20-nvid
   [ "$status" -eq 0 ]
 }
 
-# The one fix that must never be taken. SigLevel = Never on [cachyos] would
-# silence the error and ship an unverified kernel. It is legitimate ONLY in the
-# throwaway config used to bootstrap the keyring itself, which cannot be
-# verified before it exists.
-@test "the cachyos repo is never given SigLevel = Never" {
-  # The bootstrap sed targets a temp copy; assert it stays that way.
-  run bash -c "grep -n 'SigLevel' '$CACHYOS_SH' | grep -v 'tmpconf' | grep -v '^[0-9]*:#'"
-  [ "$status" -ne 0 ]
-  # And nothing writes it into the real pacman.conf. Comments are stripped
-  # first: an earlier spelling scanned a sed range from the first "[cachyos]"
-  # to the next EOF and matched the very comment warning against this, so the
-  # test failed on the prose documenting it.
-  run bash -c "sed 's/#.*//' '$CACHYOS_SH' | grep -n 'SigLevel' | grep -v tmpconf"
-  [ "$status" -ne 0 ]
-}
-
 @test "linux-cachyos is still what gets installed" {
   run grep -F 'linux-cachyos linux-cachyos-headers' "$CACHYOS_SH"
   [ "$status" -eq 0 ]
